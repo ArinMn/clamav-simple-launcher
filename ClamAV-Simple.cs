@@ -10,6 +10,7 @@ class Program {
             "-ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"" + extra);
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
-        Process.Start(psi);
+        var proc = Process.Start(psi);
+        proc.WaitForExit();
     }
 }
