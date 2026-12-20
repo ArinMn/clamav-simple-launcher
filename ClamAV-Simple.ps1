@@ -1,7 +1,6 @@
 # ClamAV Simple GUI - on-demand scanner only. Keep Windows Defender ON.
-# Version: 2.0.0 (2026-12-20)
-# Pass -ClamRoot if ClamAV lives somewhere else.
-# ASCII only. Report first; quarantine/delete only on your click, with Undo.
+# Version: 1.0 (2026-12-19)
+# ASCII only. No delete, no quarantine, no move: report only.
 param(
     [string]$ClamRoot = 'C:/Program Files/ClamAV',
     [switch]$SelfTest,
@@ -87,6 +86,9 @@ catch {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'ClamAV Simple - on-demand scan (keep Defender ON)'
+$form.ShowInTaskbar = $true
+$icoPath = Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico'
+if (Test-Path $icoPath) { $form.Icon = New-Object System.Drawing.Icon($icoPath) }
 $form.Size = New-Object System.Drawing.Size(900, 760)
 $form.BackColor = [System.Drawing.Color]::FromArgb(15,17,23)
 $form.StartPosition = 'CenterScreen'
@@ -116,7 +118,19 @@ try {
     $ms = New-Object System.IO.MemoryStream(,$bytes)
     $iconBox.Image = [System.Drawing.Image]::FromStream($ms)
 } catch {}
-$header.Controls.AddRange(@($iconBox,$title,$subtitle))
+$headerStatus = New-Object System.Windows.Forms.Label
+$headerStatus.Visible = $false
+$btnStatus = New-Object System.Windows.Forms.Button
+$btnStatus.Text = 'Status'
+$btnStatus.Location = New-Object System.Drawing.Point(790,22)
+$btnStatus.Size = New-Object System.Drawing.Size(90,36)
+$btnStatus.Font = New-Object System.Drawing.Font('Segoe UI',10,[System.Drawing.FontStyle]::Bold)
+$btnStatus.ForeColor = [System.Drawing.Color]::White
+$btnStatus.BackColor = [System.Drawing.Color]::FromArgb(30,34,45)
+$btnStatus.FlatStyle = 'Flat'; $btnStatus.FlatAppearance.BorderSize = 0
+$btnStatus.Add_MouseEnter({ $this.BackColor = [System.Drawing.Color]::FromArgb(185,28,28) })
+$btnStatus.Add_MouseLeave({ $this.BackColor = [System.Drawing.Color]::FromArgb(30,34,45) })
+$header.Controls.AddRange(@($iconBox,$title,$subtitle,$headerStatus,$btnStatus))
 $form.Controls.Add($header)
 
 $btnUpdate = New-Object System.Windows.Forms.Button
@@ -204,6 +218,43 @@ $output.ForeColor = [System.Drawing.Color]::FromArgb(226,232,240)
 $output.Anchor = 'Top,Bottom,Left,Right'
 
 $form.Controls.AddRange(@($btnUpdate, $btnPick, $btnFolder, $btnWorkspace, $btnStop, $btnResume, $btnQuarantine, $btnDelete, $btnUndo, $status, $output))
+
+
+function Refresh-HeaderStatus {
+    $cfgFile = Join-Path $env:LOCALAPPDATA 'clamav-simple-config.json'
+    $cfg = $null
+    if (Test-Path $cfgFile) { try { $cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json } catch {} }
+    $lines = @()
+    $lines += "Scan schedule: $(if ($cfg -and $cfg.ScanSchedule) {$cfg.ScanSchedule} else {'OFF'})"
+    $lines += "Auto-update: $(if ($cfg -and $cfg.AutoUpdate) {$cfg.AutoUpdate} else {'OFF'})"
+    & reg.exe query 'HKCU\Software\Classes\*\shell\ClamAVSimple' > $null 2>&1
+    $lines += "Explorer menu: $(if ($LASTEXITCODE -eq 0) {'ON'} else {'OFF'})"
+    $q = 0
+    if (Test-Path $script:QuarantineDir) { $q = @(Get-ChildItem $script:QuarantineDir).Count }
+    $lines += "Quarantine: $q file(s)"
+    $exFile = Join-Path $env:LOCALAPPDATA 'clamav-exclusions.txt'
+    $ex = 0
+    if (Test-Path $exFile) { $ex = @(Get-Content $exFile | Where-Object { $_ -and $_ -notmatch '^#' }).Count }
+    $lines += "Exclusions: $ex folder(s)"
+    if (Test-Path $script:HistoryFile) {
+        try {
+            $h = Get-Content $script:HistoryFile -Raw | ConvertFrom-Json
+            foreach ($prop in $h.PSObject.Properties) {
+                $lines += "History: $($prop.Name) $($prop.Value.LastScanned) infected $($prop.Value.Infected)"
+            }
+        } catch {}
+    }
+    $headerStatus.Text = $lines -join "`r`n"
+}
+function Save-Config($Key, $Value) {
+    $cfgFile = Join-Path $env:LOCALAPPDATA 'clamav-simple-config.json'
+    $cfg = @{}
+    if (Test-Path $cfgFile) {
+        try { (Get-Content $cfgFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $cfg[$_.Name] = $_.Value } } catch {}
+    }
+    $cfg[$Key] = $Value
+    $cfg | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
+}
 
 function Set-Busy {
     param([bool]$Busy, [string]$Text)
@@ -492,24 +543,147 @@ $form.MinimumSize = New-Object System.Drawing.Size(900, 780)
 
 $btnTools['Schedule Scan'].Add_Click({
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dlg.Description = 'Folder to scan daily at 02:00'
+    $dlg.Description = 'Folder to scan on schedule'
     if ($dlg.ShowDialog() -ne 'OK') { return }
-    $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
-    $action = New-ScheduledTaskAction -Execute $exe -Argument ('-ScanPath "' + $dlg.SelectedPath + '"')
-    $trigger = New-ScheduledTaskTrigger -Daily -At '02:00'
-    Register-ScheduledTask -TaskName 'ClamAV Simple Daily Scan' -Action $action -Trigger $trigger -Force | Out-Null
-    $status.Text = 'Scheduled daily 02:00 scan: ' + $dlg.SelectedPath
+    $folder = $dlg.SelectedPath
+    $pick = New-Object System.Windows.Forms.Form
+    $pick.Text = 'Schedule Scan'
+    $pick.Size = New-Object System.Drawing.Size(520, 420)
+    $pick.StartPosition = 'CenterParent'
+    $pick.BackColor = [System.Drawing.Color]::FromArgb(15,17,23)
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = "Folder: $folder"
+    $lbl.ForeColor = [System.Drawing.Color]::White
+    $lbl.Location = New-Object System.Drawing.Point(16,14)
+    $lbl.Size = New-Object System.Drawing.Size(470,24)
+    $preset = New-Object System.Windows.Forms.ComboBox
+    $preset.Items.AddRange(@('Every day','Weekdays only','Weekends only','Custom days'))
+    $preset.SelectedIndex = 0
+    $preset.Location = New-Object System.Drawing.Point(16,48)
+    $preset.Size = New-Object System.Drawing.Size(220,28)
+    $time = New-Object System.Windows.Forms.ComboBox
+    $time.DropDownStyle = 'DropDownList'
+    for ($h=0; $h -lt 24; $h++) {
+        foreach ($m in @(0,30)) {
+            [void]$time.Items.Add(([DateTime]::Today.AddHours($h).AddMinutes($m)).ToString('h:mm tt'))
+        }
+    }
+    $time.SelectedItem = '2:00 AM'
+    $time.Location = New-Object System.Drawing.Point(260,48)
+    $time.Size = New-Object System.Drawing.Size(140,28)
+    $checks = @{}
+    $days = @('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday')
+    for ($i=0; $i -lt 7; $i++) {
+        $cb = New-Object System.Windows.Forms.CheckBox
+        $cb.Text = $days[$i]; $cb.Checked = $true
+        $cb.ForeColor = [System.Drawing.Color]::White
+        $cb.Location = New-Object System.Drawing.Point(16, (96 + $i*30))
+        $cb.Size = New-Object System.Drawing.Size(160,24)
+        $pick.Controls.Add($cb); $checks[$days[$i]] = $cb
+    }
+    $preset.Add_SelectedIndexChanged({
+        switch ($preset.SelectedItem) {
+            'Every day' { $days | ForEach-Object { $checks[$_].Checked = $true } }
+            'Weekdays only' { $days | ForEach-Object { $checks[$_].Checked = ($_ -notin @('Saturday','Sunday')) } }
+            'Weekends only' { $days | ForEach-Object { $checks[$_].Checked = ($_ -in @('Saturday','Sunday')) } }
+        }
+    })
+    $go = New-Object System.Windows.Forms.Button
+    $go.Text = 'Save Schedule'
+    $go.Location = New-Object System.Drawing.Point(16,320)
+    $go.Size = New-Object System.Drawing.Size(470,42)
+    $go.BackColor = [System.Drawing.Color]::FromArgb(185,28,28)
+    $go.ForeColor = [System.Drawing.Color]::White
+    $go.FlatStyle = 'Flat'
+    $go.Add_Click({
+        $sel = @($days | Where-Object { $checks[$_].Checked })
+        if ($sel.Count -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show('Select at least one day.', 'Schedule Scan') | Out-Null
+            return
+        }
+        $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+        $action = New-ScheduledTaskAction -Execute $exe -Argument ('-ScanPath "' + $folder + '"')
+        $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $sel -At $time.SelectedItem
+        Register-ScheduledTask -TaskName 'ClamAV Simple Daily Scan' -Action $action -Trigger $trigger -Force | Out-Null
+        $status.Text = 'Scheduled ' + ($sel -join ', ') + ' at ' + $time.SelectedItem + ': ' + $folder
+        Save-Config 'ScanSchedule' ($status.Text)
+        $pick.Close()
+    })
+    $clear = New-Object System.Windows.Forms.Button
+    $clear.Text = 'Clear Schedule'
+    $clear.Location = New-Object System.Drawing.Point(16,368)
+    $clear.Size = New-Object System.Drawing.Size(470,36)
+    $clear.BackColor = [System.Drawing.Color]::FromArgb(71,85,105)
+    $clear.ForeColor = [System.Drawing.Color]::White
+    $clear.FlatStyle = 'Flat'
+    $clear.Add_Click({
+        Unregister-ScheduledTask -TaskName 'ClamAV Simple Daily Scan' -Confirm:$false -ErrorAction SilentlyContinue
+        Save-Config 'ScanSchedule' ''
+        $status.Text = 'Scan schedule cleared.'
+        $pick.Close()
+    })
+    $pick.Size = New-Object System.Drawing.Size(520, 460)
+    $pick.Controls.AddRange(@($lbl,$preset,$time,$go,$clear))
+    [void]$pick.ShowDialog()
 })
 $btnTools['Explorer Menu'].Add_Click({
-    $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
-    foreach ($root in @('HKCU:\Software\Classes\*\shell\ClamAVSimple','HKCU:\Software\Classes\Directory\shell\ClamAVSimple')) {
-        New-Item -Path $root -Force | Out-Null
-        Set-ItemProperty -Path $root -Name '(Default)' -Value 'Scan with ClamAV Simple'
-        Set-ItemProperty -Path $root -Name 'Icon' -Value (Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico')
-        New-Item -Path ($root + '\command') -Force | Out-Null
-        Set-ItemProperty -Path ($root + '\command') -Name '(Default)' -Value ('"' + $exe + '" -ScanPath "%1"')
-    }
-    $status.Text = 'Explorer right-click menu installed.'
+    $win = New-Object System.Windows.Forms.Form
+    $win.Text = 'Explorer Menu'
+    $win.Size = New-Object System.Drawing.Size(520, 260)
+    $win.FormBorderStyle = 'FixedDialog'
+    $win.MaximizeBox = $false
+    $win.MinimizeBox = $false
+    $win.StartPosition = 'CenterParent'
+    $win.BackColor = [System.Drawing.Color]::FromArgb(15,17,23)
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = 'To add Scan with ClamAV Simple to your right-click menu, click Add. To remove Scan with ClamAV Simple from your right-click menu, click Remove.'
+    $lbl.ForeColor = [System.Drawing.Color]::White
+    $lbl.Font = New-Object System.Drawing.Font('Segoe UI',11)
+    $lbl.Location = New-Object System.Drawing.Point(16,20)
+    $lbl.Size = New-Object System.Drawing.Size(470,64)
+    $add = New-Object System.Windows.Forms.Button
+    $add.Text = 'Add'
+    $add.Location = New-Object System.Drawing.Point(16,110)
+    $add.Size = New-Object System.Drawing.Size(130,44)
+    $add.BackColor = [System.Drawing.Color]::FromArgb(22,163,74)
+    $add.ForeColor = [System.Drawing.Color]::White
+    $add.FlatStyle = 'Flat'
+    $add.Add_Click({
+        $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+        $ico = Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico'
+        foreach ($root in @('HKCU\Software\Classes\*\shell\ClamAVSimple','HKCU\Software\Classes\Directory\shell\ClamAVSimple')) {
+            & reg.exe add $root /ve /d 'Scan with ClamAV Simple' /f | Out-Null
+            & reg.exe add $root /v Icon /d $ico /f | Out-Null
+            & reg.exe add ($root + '\command') /ve /d ('"' + $exe + '" -ScanPath "%1"') /f | Out-Null
+        }
+        Save-Config 'ExplorerMenu' 'ON'
+        $status.Text = 'Explorer right-click menu installed.'
+        $win.Close()
+    })
+    $remove = New-Object System.Windows.Forms.Button
+    $remove.Text = 'Remove'
+    $remove.Location = New-Object System.Drawing.Point(190,110)
+    $remove.Size = New-Object System.Drawing.Size(130,44)
+    $remove.BackColor = [System.Drawing.Color]::FromArgb(185,28,28)
+    $remove.ForeColor = [System.Drawing.Color]::White
+    $remove.FlatStyle = 'Flat'
+    $remove.Add_Click({
+        & reg.exe delete 'HKCU\Software\Classes\*\shell\ClamAVSimple' /f | Out-Null
+        & reg.exe delete 'HKCU\Software\Classes\Directory\shell\ClamAVSimple' /f | Out-Null
+        Save-Config 'ExplorerMenu' ''
+        $status.Text = 'Explorer menu removed.'
+        $win.Close()
+    })
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Cancel'
+    $cancel.Location = New-Object System.Drawing.Point(364,110)
+    $cancel.Size = New-Object System.Drawing.Size(130,44)
+    $cancel.BackColor = [System.Drawing.Color]::FromArgb(71,85,105)
+    $cancel.ForeColor = [System.Drawing.Color]::White
+    $cancel.FlatStyle = 'Flat'
+    $cancel.Add_Click({ $win.Close() })
+    $win.Controls.AddRange(@($lbl,$add,$remove,$cancel))
+    [void]$win.ShowDialog()
 })
 $btnTools['History'].Add_Click({
     $output.AppendText("`r`n=== Scan History ===`r`n")
@@ -527,23 +701,180 @@ $btnTools['Quarantine Mgr'].Add_Click({
         }
     } else { $output.AppendText("Quarantine is empty.`r`n") }
     $output.AppendText("Use Undo Last Clean to restore the last batch.`r`n")
+    if ((Test-Path $script:QuarantineDir) -and @(Get-ChildItem $script:QuarantineDir).Count -gt 0) {
+        $ans = [System.Windows.Forms.MessageBox]::Show('Clear quarantine permanently?', 'Quarantine Mgr', 'YesNo')
+        if ($ans -eq 'Yes') {
+            Get-ChildItem $script:QuarantineDir | Remove-Item -Force
+            $status.Text = 'Quarantine cleared.'
+        }
+    }
 })
 $btnTools['Exclusions'].Add_Click({
     $exFile = Join-Path $env:LOCALAPPDATA 'clamav-exclusions.txt'
-    if (-not (Test-Path $exFile)) {
-        Set-Content $exFile "# One folder name or path fragment per line. Lines starting with # are ignored.`r`n" -Encoding UTF8
+    $win = New-Object System.Windows.Forms.Form
+    $win.Text = 'Exclusions'
+    $win.Size = New-Object System.Drawing.Size(640, 460)
+    $win.StartPosition = 'CenterParent'
+    $win.BackColor = [System.Drawing.Color]::FromArgb(15,17,23)
+    $list = New-Object System.Windows.Forms.ListBox
+    $list.Location = New-Object System.Drawing.Point(16,16)
+    $list.Size = New-Object System.Drawing.Size(590, 300)
+    $list.Font = New-Object System.Drawing.Font('Segoe UI',10)
+    function Load-Exclusions {
+        $list.Items.Clear()
+        if (Test-Path $exFile) {
+            Get-Content $exFile | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { [void]$list.Items.Add($_) }
+        }
     }
-    Start-Process notepad.exe $exFile
-    $status.Text = 'Exclusions file opened. Save, then scan.'
+    Load-Exclusions
+    $add = New-Object System.Windows.Forms.Button
+    $add.Text = 'Add Folder'
+    $add.Location = New-Object System.Drawing.Point(16,332)
+    $add.Size = New-Object System.Drawing.Size(190,40)
+    $add.BackColor = [System.Drawing.Color]::FromArgb(22,163,74)
+    $add.ForeColor = [System.Drawing.Color]::White
+    $add.FlatStyle = 'Flat'
+    $add.Add_Click({
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = 'Select folder to exclude from scans'
+        if ($dlg.ShowDialog() -eq 'OK') {
+            Add-Content $exFile $dlg.SelectedPath -Encoding UTF8
+            Load-Exclusions
+            $status.Text = 'Excluded: ' + $dlg.SelectedPath
+        }
+    })
+    $remove = New-Object System.Windows.Forms.Button
+    $remove.Text = 'X Remove Selected'
+    $remove.Location = New-Object System.Drawing.Point(220,332)
+    $remove.Size = New-Object System.Drawing.Size(190,40)
+    $remove.BackColor = [System.Drawing.Color]::FromArgb(185,28,28)
+    $remove.ForeColor = [System.Drawing.Color]::White
+    $remove.FlatStyle = 'Flat'
+    $remove.Add_Click({
+        if ($list.SelectedIndex -ge 0) {
+            $items = @($list.Items)
+            $items = $items | Where-Object { $_ -ne $list.SelectedItem }
+            Set-Content $exFile $items -Encoding UTF8
+            Load-Exclusions
+            $status.Text = 'Exclusion removed.'
+        }
+    })
+    $clearAll = New-Object System.Windows.Forms.Button
+    $clearAll.Text = 'Clear All'
+    $clearAll.Location = New-Object System.Drawing.Point(424,332)
+    $clearAll.Size = New-Object System.Drawing.Size(182,40)
+    $clearAll.BackColor = [System.Drawing.Color]::FromArgb(71,85,105)
+    $clearAll.ForeColor = [System.Drawing.Color]::White
+    $clearAll.FlatStyle = 'Flat'
+    $clearAll.Add_Click({
+        Clear-Content $exFile -ErrorAction SilentlyContinue
+        Load-Exclusions
+        $status.Text = 'Exclusions cleared.'
+    })
+    $win.Controls.AddRange(@($list,$add,$remove,$clearAll))
+    [void]$win.ShowDialog()
 })
 $btnTools['Auto-Update'].Add_Click({
-    $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $script:Layout.BinDir 'ClamAV-Simple.ps1') + '" -UpdateOnly')
-    $trigger = New-ScheduledTaskTrigger -Daily -At '01:30'
-    Register-ScheduledTask -TaskName 'ClamAV Simple Signature Update' -Action $action -Trigger $trigger -Force | Out-Null
-    $status.Text = 'Signature auto-update scheduled daily 01:30.'
+    $pick = New-Object System.Windows.Forms.Form
+    $pick.Text = 'Auto-Update Schedule'
+    $pick.Size = New-Object System.Drawing.Size(520, 420)
+    $pick.StartPosition = 'CenterParent'
+    $pick.BackColor = [System.Drawing.Color]::FromArgb(15,17,23)
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = 'Signature auto-update schedule'
+    $lbl.ForeColor = [System.Drawing.Color]::White
+    $lbl.Location = New-Object System.Drawing.Point(16,14)
+    $lbl.Size = New-Object System.Drawing.Size(470,24)
+    $preset = New-Object System.Windows.Forms.ComboBox
+    $preset.Items.AddRange(@('Every day','Weekdays only','Weekends only','Custom days'))
+    $preset.SelectedIndex = 0
+    $preset.Location = New-Object System.Drawing.Point(16,48)
+    $preset.Size = New-Object System.Drawing.Size(220,28)
+    $time = New-Object System.Windows.Forms.ComboBox
+    $time.DropDownStyle = 'DropDownList'
+    for ($h=0; $h -lt 24; $h++) {
+        foreach ($m in @(0,30)) {
+            [void]$time.Items.Add(([DateTime]::Today.AddHours($h).AddMinutes($m)).ToString('h:mm tt'))
+        }
+    }
+    $time.SelectedItem = '1:30 AM'
+    $time.Location = New-Object System.Drawing.Point(260,48)
+    $time.Size = New-Object System.Drawing.Size(140,28)
+    $checks = @{}
+    $days = @('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday')
+    for ($i=0; $i -lt 7; $i++) {
+        $cb = New-Object System.Windows.Forms.CheckBox
+        $cb.Text = $days[$i]; $cb.Checked = $true
+        $cb.ForeColor = [System.Drawing.Color]::White
+        $cb.Location = New-Object System.Drawing.Point(16, (96 + $i*30))
+        $cb.Size = New-Object System.Drawing.Size(160,24)
+        $pick.Controls.Add($cb); $checks[$days[$i]] = $cb
+    }
+    $preset.Add_SelectedIndexChanged({
+        switch ($preset.SelectedItem) {
+            'Every day' { $days | ForEach-Object { $checks[$_].Checked = $true } }
+            'Weekdays only' { $days | ForEach-Object { $checks[$_].Checked = ($_ -notin @('Saturday','Sunday')) } }
+            'Weekends only' { $days | ForEach-Object { $checks[$_].Checked = ($_ -in @('Saturday','Sunday')) } }
+        }
+    })
+    $go = New-Object System.Windows.Forms.Button
+    $go.Text = 'Save Auto-Update Schedule'
+    $go.Location = New-Object System.Drawing.Point(16,320)
+    $go.Size = New-Object System.Drawing.Size(470,42)
+    $go.BackColor = [System.Drawing.Color]::FromArgb(185,28,28)
+    $go.ForeColor = [System.Drawing.Color]::White
+    $go.FlatStyle = 'Flat'
+    $go.Add_Click({
+        $sel = @($days | Where-Object { $checks[$_].Checked })
+        if ($sel.Count -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show('Select at least one day.', 'Auto-Update') | Out-Null
+            return
+        }
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $script:Layout.BinDir 'ClamAV-Simple.ps1') + '" -UpdateOnly')
+        $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $sel -At $time.SelectedItem
+        Register-ScheduledTask -TaskName 'ClamAV Simple Signature Update' -Action $action -Trigger $trigger -Force | Out-Null
+        $status.Text = 'Auto-update ' + ($sel -join ', ') + ' at ' + $time.SelectedItem
+        Save-Config 'AutoUpdate' ($status.Text)
+        $pick.Close()
+    })
+    $clear = New-Object System.Windows.Forms.Button
+    $clear.Text = 'Clear Auto-Update'
+    $clear.Location = New-Object System.Drawing.Point(16,368)
+    $clear.Size = New-Object System.Drawing.Size(228,36)
+    $clear.BackColor = [System.Drawing.Color]::FromArgb(71,85,105)
+    $clear.ForeColor = [System.Drawing.Color]::White
+    $clear.FlatStyle = 'Flat'
+    $clear.Add_Click({
+        Unregister-ScheduledTask -TaskName 'ClamAV Simple Signature Update' -Confirm:$false -ErrorAction SilentlyContinue
+        Save-Config 'AutoUpdate' ''
+        $status.Text = 'Auto-update cleared.'
+        $pick.Close()
+    })
+    $clear.Size = New-Object System.Drawing.Size(470,36)
+    $pick.Size = New-Object System.Drawing.Size(520, 460)
+    $pick.Controls.AddRange(@($lbl,$preset,$time,$go,$clear))
+    [void]$pick.ShowDialog()
 })
 
 if ($ScanPath) { $form.Add_Shown({ Start-Scan -Target $ScanPath }) }
 
+$btnStatus.Add_Click({
+    Refresh-HeaderStatus
+    $pop = New-Object System.Windows.Forms.Form
+    $pop.Text = 'ClamAV Simple Status'
+    $pop.Size = New-Object System.Drawing.Size(520, 300)
+    $pop.FormBorderStyle = 'FixedDialog'
+    $pop.MaximizeBox = $false
+    $pop.MinimizeBox = $false
+    $pop.StartPosition = 'CenterParent'
+    $pop.BackColor = [System.Drawing.Color]::FromArgb(15,17,23)
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = $headerStatus.Text
+    $lbl.Font = New-Object System.Drawing.Font('Consolas',10)
+    $lbl.ForeColor = [System.Drawing.Color]::White
+    $lbl.Location = New-Object System.Drawing.Point(16,16)
+    $lbl.Size = New-Object System.Drawing.Size(480,240)
+    $pop.Controls.Add($lbl)
+    [void]$pop.ShowDialog()
+})
 [void]$form.ShowDialog()
