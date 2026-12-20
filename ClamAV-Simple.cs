@@ -1,6 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
+[assembly: AssemblyTitle("ClamAV Simple Launcher")]
+[assembly: AssemblyProduct("ClamAV Simple Launcher")]
 class Program {
     static void Main(string[] args) {
         string dir = AppDomain.CurrentDomain.BaseDirectory;
