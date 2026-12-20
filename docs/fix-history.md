@@ -18,3 +18,11 @@ Built live, tested live, fixed live:
 
 
 [← Back to README](../README.md)
+
+## v2.1.0 — 2026-12-20
+
+- Schedule/auto-update day+time pickers (AM/PM), Clear buttons
+- Status pop-out (fixed size), Explorer Add/Remove/Cancel dialog
+- Exclusions manager list with X remove
+- Taskbar ClamAV icon; wrapper stays alive (Task Manager shows ClamAV-Simple)
+- Removed heavy Get-ScheduledTask / registry wildcard queries that froze the UI
