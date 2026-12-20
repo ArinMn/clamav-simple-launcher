@@ -133,7 +133,7 @@ Full numbers in [docs/measured-results.md](docs/measured-results.md).
 
 ```powershell
 cd "C:/Program Files/ClamAV"
-& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /target:winexe /win32icon:ClamAV-Simple.ico /out:ClamAV-Simple.exe ClamAV-Simple.cs
+& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /target:winexe /win32icon:ClamAV-Simple.ico /out:ClamAV-Simple-Launcher.exe ClamAV-Simple.cs
 ```
 
 5. Or skip the exe and run the script directly:
@@ -144,7 +144,7 @@ powershell -ExecutionPolicy Bypass -File "C:/Program Files/ClamAV/ClamAV-Simple.
 powershell -ExecutionPolicy Bypass -File "D:/Tools/ClamAV/ClamAV-Simple.ps1" -ClamRoot "D:/Tools/ClamAV"
 ```
 
-6. Make a desktop shortcut to `ClamAV-Simple.exe` (icon is baked in). First click inside: **1. Update signatures**. Then click **Explorer Menu** once to get right-click scanning everywhere, and **Auto-Update** if you want signatures fresh every morning.
+6. Make a desktop shortcut to `ClamAV-Simple-Launcher.exe` (icon is baked in). First click inside: **1. Update signatures**. Then click **Explorer Menu** once to get right-click scanning everywhere, and **Auto-Update** if you want signatures fresh every morning.
 
 > ⚠️ **Path gotcha learned the hard way:** if your ClamAV folder path contains commas, PowerShell copy commands need `-LiteralPath` and quoted destinations, or the path gets split at the comma and files land in the wrong place. Forward slashes in paths work fine everywhere here.
 

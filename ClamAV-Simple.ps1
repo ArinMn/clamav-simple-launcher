@@ -601,7 +601,7 @@ $btnTools['Schedule Scan'].Add_Click({
             [System.Windows.Forms.MessageBox]::Show('Select at least one day.', 'Schedule Scan') | Out-Null
             return
         }
-        $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+        $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple-Launcher.exe'
         $action = New-ScheduledTaskAction -Execute $exe -Argument ('-ScanPath "' + $folder + '"')
         $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $sel -At $time.SelectedItem
         Register-ScheduledTask -TaskName 'ClamAV Simple Daily Scan' -Action $action -Trigger $trigger -Force | Out-Null
@@ -649,7 +649,7 @@ $btnTools['Explorer Menu'].Add_Click({
     $add.ForeColor = [System.Drawing.Color]::White
     $add.FlatStyle = 'Flat'
     $add.Add_Click({
-        $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+        $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple-Launcher.exe'
         $ico = Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico'
         foreach ($root in @('HKCU\Software\Classes\*\shell\ClamAVSimple','HKCU\Software\Classes\Directory\shell\ClamAVSimple')) {
             & reg.exe add $root /ve /d 'Scan with ClamAV Simple' /f | Out-Null

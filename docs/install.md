@@ -11,10 +11,10 @@
 
 ```powershell
 cd "C:/Program Files/ClamAV"
-& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /target:winexe /win32icon:ClamAV-Simple.ico /out:ClamAV-Simple.exe ClamAV-Simple.cs
+& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /target:winexe /win32icon:ClamAV-Simple.ico /out:ClamAV-Simple-Launcher.exe ClamAV-Simple.cs
 ```
 
-5. Desktop shortcut → target `ClamAV-Simple.exe`, working directory = the ClamAV folder. The ClamAV icon is baked into the exe via `/win32icon:`.
+5. Desktop shortcut → target `ClamAV-Simple-Launcher.exe`, working directory = the ClamAV folder. The ClamAV icon is baked into the exe via `/win32icon:`.
 6. First run: click **1. Update signatures**. The script creates `database/` and a working `freshclam.conf` if they're missing, and refuses to scan before signatures exist.
 7. Optional v2 tools (bottom row): **Explorer Menu** adds right-click “Scan with ClamAV Simple” to files and folders (registry under `HKCU\Software\Classes`, icon = `ClamAV-Simple.ico`); **Auto-Update** schedules a daily 01:30 headless signature update; **Schedule Scan** schedules a daily 02:00 folder scan; **Exclusions** edits `%LOCALAPPDATA%\clamav-exclusions.txt`.
 
