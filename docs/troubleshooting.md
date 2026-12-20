@@ -1,6 +1,6 @@
 # 🛠️ Troubleshooting — everything we hit, with fixes
 
-**Setup summary:** ClamAV unpacked → script + cs in the same folder → build exe with `csc.exe` → shortcut → Update signatures → scan. Defender stays ON throughout.
+**Setup summary:** ClamAV unpacked → script + cs + ico in the same folder → build exe with `csc.exe` → shortcut → Update signatures → scan. Defender stays ON throughout.
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -14,6 +14,10 @@
 | Resume restarts from the beginning | ClamAV has no mid-scan resume | Expected — Resume restarts the same target; scanning modifies nothing |
 | Undo says some files permanently deleted | Those were Deleted, not Quarantined | Expected — prefer Quarantine when unsure |
 | Drive missing from picker | Drive not ready (empty reader, locked) | Insert/unlock it and reopen Scan Drive; only ready drives list |
+| Tools row hidden under output box on resize | Row wasn't anchored (early v2 build) | Fixed in v2.0.0: row anchored to bottom + minimum window size |
+| Right-click menu shows broken/file icon | Registry `Icon` pointed at the exe, or comma path broke the string | Fixed in v2.0.0: `Icon` points at `ClamAV-Simple.ico`; exe also built with `/win32icon:` |
+| Right-click scan opens GUI but doesn't scan | Old exe didn't forward arguments | Fixed in v2.0.0: wrapper forwards `-ScanPath "%1"`; rebuild the exe |
+| Scheduled scan/update didn't run | Task created but PC asleep/off at 01:30/02:00 | Check Task Scheduler history; tasks run only when the PC is on |
 
 
 [← Back to README](../README.md)
