@@ -85,7 +85,7 @@ catch {
 }
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'ClamAV Simple - on-demand scan (keep Defender ON)'
+$form.Text = 'ClamAV Simple Launcher - on-demand scan (keep Defender ON)'
 $form.ShowInTaskbar = $true
 $icoPath = Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico'
 if (Test-Path $icoPath) { $form.Icon = New-Object System.Drawing.Icon($icoPath) }
