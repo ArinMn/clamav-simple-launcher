@@ -7,7 +7,7 @@
 ![ClamAV](https://img.shields.io/badge/ClamAV-1.5.5-B91C1C?style=for-the-badge)
 ![WinForms](https://img.shields.io/badge/UI-WinForms-7C3AED?style=for-the-badge)
 ![No installs](https://img.shields.io/badge/extra%20installs-none-16A34A?style=for-the-badge)
-![Version](https://img.shields.io/badge/version-1.0.0-F59E0B?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.0.0-F59E0B?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-Apache%202.0-0EA5E9?style=for-the-badge)](LICENSE)
 
 ---
@@ -29,7 +29,7 @@ Most certain untested setup: Windows 10, because nothing here uses a Windows-11-
 
 ## 🎛️ What it does
 
-One window, eight buttons, zero mystery:
+One window, three rows of buttons, zero mystery:
 
 | Button | What happens |
 |---|---|
@@ -42,6 +42,12 @@ One window, eight buttons, zero mystery:
 | 🧺 **Quarantine Infected** | Moves infected files to `%LOCALAPPDATA%\ClamAV-Quarantine` |
 | 🗑️ **Delete Infected** | Deletes infected files for good (with a confirm first) |
 | ↩️ **Undo Last Clean** | Puts quarantined files back exactly where they were |
+| ⏰ **Schedule Scan** | Pick a folder → daily 02:00 scan via Task Scheduler |
+| 🖱️ **Explorer Menu** | Installs right-click **“Scan with ClamAV Simple”** on files + folders, with the real ClamAV icon |
+| 📜 **History** | Shows saved scan history (target, time, infected count, status) |
+| 🧺 **Quarantine Mgr** | Lists what's in quarantine, sizes and dates |
+| 🚫 **Exclusions** | Opens `%LOCALAPPDATA%\clamav-exclusions.txt` — one folder/fragment per line, applied to every scan |
+| 🔄 **Auto-Update** | Daily 01:30 signature update via Task Scheduler (headless `-UpdateOnly`) |
 
 > **One thing to know:** this is an *on-demand* scanner, not a replacement antivirus. There is no real-time protection here and there never will be — keep Windows Defender (or your AV) ON. ClamAV Simple is the second opinion you run when you want one.
 
@@ -52,7 +58,8 @@ The little details that make it feel alive:
 - 🌑 **Sleek dark header** — near-black panels, white title, and the official ClamAV mascot (250×250 logo, embedded base64 right in the script — no extra image file to lose).
 - 💽 **Drive picker with real columns** — Drive | Label | Free | Total | Type | File System | Last Scanned | Infected Found | Status. **Right-click the column header** to show/hide any column. Scan history is remembered per drive.
 - 🔗 **Junction-aware** — scanning `C:/AI-Workspace` automatically excludes the `Models` junction, which otherwise produces `Can't fstat descriptor` errors.
-- 🚀 **A real `.exe`** — a 20-line C# wrapper (`ClamAV-Simple.cs`) compiled with the built-in Windows `csc.exe`, so you get a proper desktop shortcut with the ClamAV icon. No PowerShell window flashing at you.
+- 🚀 **A real `.exe`** — a tiny C# wrapper (`ClamAV-Simple.cs`) compiled with the built-in Windows `csc.exe` and `/win32icon:ClamAV-Simple.ico`, so the shortcut **and** the Explorer right-click menu show the sharp red ClamAV face. The exe forwards arguments, so `-ScanPath "file"` (what Explorer sends) opens the GUI already scanning.
+- 📌 **Tools row anchored to the bottom** — Schedule / Explorer Menu / History / Quarantine Mgr / Exclusions / Auto-Update stay put when you resize; the window also has a minimum size so nothing hides under the status box.
 
 *Motto: report first, delete never-by-accident.*
 
@@ -120,13 +127,13 @@ Full numbers in [docs/measured-results.md](docs/measured-results.md).
 ## 🚀 Quick start
 
 1. Download/unpack ClamAV for Windows (this was built against **1.5.5 win.x64**) and note the folder, e.g. `C:/Program Files/ClamAV`.
-2. Drop `ClamAV-Simple.ps1` and `ClamAV-Simple.cs` into that same ClamAV folder.
+2. Drop `ClamAV-Simple.ps1`, `ClamAV-Simple.cs`, and `ClamAV-Simple.ico` into that same ClamAV folder.
 3. If your ClamAV folder is **not** `C:/Program Files/ClamAV`, either edit the `$ClamRoot` default at the top of the script or launch with the parameter (step 5).
 4. Build the little exe launcher with the compiler already on every Windows box:
 
 ```powershell
 cd "C:/Program Files/ClamAV"
-& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /target:winexe /out:ClamAV-Simple.exe ClamAV-Simple.cs
+& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /target:winexe /win32icon:ClamAV-Simple.ico /out:ClamAV-Simple.exe ClamAV-Simple.cs
 ```
 
 5. Or skip the exe and run the script directly:
@@ -137,7 +144,7 @@ powershell -ExecutionPolicy Bypass -File "C:/Program Files/ClamAV/ClamAV-Simple.
 powershell -ExecutionPolicy Bypass -File "D:/Tools/ClamAV/ClamAV-Simple.ps1" -ClamRoot "D:/Tools/ClamAV"
 ```
 
-6. Make a desktop shortcut to `ClamAV-Simple.exe`, set its icon from `clamscan.exe`, and you're done. First click inside: **1. Update signatures**. Then scan something.
+6. Make a desktop shortcut to `ClamAV-Simple.exe` (icon is baked in). First click inside: **1. Update signatures**. Then click **Explorer Menu** once to get right-click scanning everywhere, and **Auto-Update** if you want signatures fresh every morning.
 
 > ⚠️ **Path gotcha learned the hard way:** if your ClamAV folder path contains commas, PowerShell copy commands need `-LiteralPath` and quoted destinations, or the path gets split at the comma and files land in the wrong place. Forward slashes in paths work fine everywhere here.
 
@@ -192,13 +199,13 @@ Full run: [docs/example-output.md](docs/example-output.md).
 | [docs/example-output.md](docs/example-output.md) | The full real first run, update + scan |
 | [docs/measured-results.md](docs/measured-results.md) | Live numbers from the reference machine |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Every failure we hit, with the exact fix |
-| [docs/fix-history.md](docs/fix-history.md) | How v1.0.0 was built in one evening, fix by fix |
+| [docs/fix-history.md](docs/fix-history.md) | How v1.0.0 → v2.0.0 was built, fix by fix |
 | [docs/posting.md](docs/posting.md) | Repo layout and pre-push checklist |
 
 ---
 
 ## 🦪 Footer
 
-ClamAV Simple Launcher **v1.0.0** · built 2026-12-20 · for Windows 11 + ClamAV 1.5.5 · Apache 2.0
+ClamAV Simple Launcher **v2.0.0** · built 2026-12-20 · for Windows 11 + ClamAV 1.5.5 · Apache 2.0
 
 *Report first, delete never-by-accident. Defender stays ON.* 🛡️

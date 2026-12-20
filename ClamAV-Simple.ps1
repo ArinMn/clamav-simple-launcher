@@ -1,10 +1,12 @@
 # ClamAV Simple GUI - on-demand scanner only. Keep Windows Defender ON.
-# Version: 1.0.0 (2026-12-20)
+# Version: 2.0.0 (2026-12-20)
 # Pass -ClamRoot if ClamAV lives somewhere else.
-# ASCII only. No delete, no quarantine, no move: report only.
+# ASCII only. Report first; quarantine/delete only on your click, with Undo.
 param(
     [string]$ClamRoot = 'C:/Program Files/ClamAV',
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [string]$ScanPath = '',
+    [switch]$UpdateOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,6 +67,13 @@ if ($SelfTest) {
     Write-Output ('DATABASE=' + $layout.DatabaseDir)
     Write-Output 'CLAMAV GUI SELFTEST OK'
     exit 0
+}
+
+if ($UpdateOnly) {
+    $layout = Get-ClamLayout -Root $ClamRoot
+    Ensure-ClamConfig -Layout $layout
+    & $layout.FreshClam "--config-file=$($layout.FreshClamConf)" "--datadir=$($layout.DatabaseDir)"
+    exit $LASTEXITCODE
 }
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -279,6 +288,12 @@ function Start-Scan {
         return
     }
     $args = @('-r', '--verbose', ('--database=' + $script:Layout.DatabaseDir))
+    $exFile = Join-Path $env:LOCALAPPDATA 'clamav-exclusions.txt'
+    if (Test-Path $exFile) {
+        Get-Content $exFile | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object {
+            $args += ('--exclude-dir=' + [regex]::Escape($_.Trim()))
+        }
+    }
     if ($Target -eq 'C:/AI-Workspace') { $args += '--exclude-dir=Models' }
     $args += $Target
     $script:LastTarget = $Target
@@ -449,5 +464,86 @@ $btnResume.Add_MouseEnter({ $this.BackColor = [System.Drawing.Color]::FromArgb(2
 $btnResume.Add_MouseLeave({ $this.BackColor = [System.Drawing.Color]::FromArgb(30,34,45) })
 $btnUndo.Add_MouseEnter({ $this.BackColor = [System.Drawing.Color]::FromArgb(71,85,105) })
 $btnUndo.Add_MouseLeave({ $this.BackColor = [System.Drawing.Color]::FromArgb(30,34,45) })
+
+
+# --- Tools row: schedule, explorer menu, history, quarantine, exclusions, auto-update ---
+$btnTools = @{}
+$toolDefs = @(
+    @('Schedule Scan', 16), @('Explorer Menu', 164), @('History', 312),
+    @('Quarantine Mgr', 460), @('Exclusions', 628), @('Auto-Update', 776)
+)
+foreach ($def in $toolDefs) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $def[0]
+    $b.Location = New-Object System.Drawing.Point($def[1], 688)
+    $b.Anchor = 'Bottom,Left'
+    $b.Size = New-Object System.Drawing.Size(140, 34)
+    $b.Font = New-Object System.Drawing.Font('Segoe UI',9,[System.Drawing.FontStyle]::Bold)
+    $b.ForeColor = [System.Drawing.Color]::White
+    $b.BackColor = [System.Drawing.Color]::FromArgb(30,34,45)
+    $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0; $b.Cursor = 'Hand'
+    $b.Add_MouseEnter({ $this.BackColor = [System.Drawing.Color]::FromArgb(185,28,28) })
+    $b.Add_MouseLeave({ $this.BackColor = [System.Drawing.Color]::FromArgb(30,34,45) })
+    $form.Controls.Add($b)
+    $btnTools[$def[0]] = $b
+}
+$form.Size = New-Object System.Drawing.Size(900, 780)
+$form.MinimumSize = New-Object System.Drawing.Size(900, 780)
+
+$btnTools['Schedule Scan'].Add_Click({
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = 'Folder to scan daily at 02:00'
+    if ($dlg.ShowDialog() -ne 'OK') { return }
+    $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument ('-ScanPath "' + $dlg.SelectedPath + '"')
+    $trigger = New-ScheduledTaskTrigger -Daily -At '02:00'
+    Register-ScheduledTask -TaskName 'ClamAV Simple Daily Scan' -Action $action -Trigger $trigger -Force | Out-Null
+    $status.Text = 'Scheduled daily 02:00 scan: ' + $dlg.SelectedPath
+})
+$btnTools['Explorer Menu'].Add_Click({
+    $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+    foreach ($root in @('HKCU:\Software\Classes\*\shell\ClamAVSimple','HKCU:\Software\Classes\Directory\shell\ClamAVSimple')) {
+        New-Item -Path $root -Force | Out-Null
+        Set-ItemProperty -Path $root -Name '(Default)' -Value 'Scan with ClamAV Simple'
+        Set-ItemProperty -Path $root -Name 'Icon' -Value (Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico')
+        New-Item -Path ($root + '\command') -Force | Out-Null
+        Set-ItemProperty -Path ($root + '\command') -Name '(Default)' -Value ('"' + $exe + '" -ScanPath "%1"')
+    }
+    $status.Text = 'Explorer right-click menu installed.'
+})
+$btnTools['History'].Add_Click({
+    $output.AppendText("`r`n=== Scan History ===`r`n")
+    if (Test-Path $script:HistoryFile) {
+        (Get-Content $script:HistoryFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
+            $output.AppendText("$($_.Name) | $($_.Value.LastScanned) | infected: $($_.Value.Infected) | $($_.Value.Status)`r`n")
+        }
+    } else { $output.AppendText("No scans recorded yet.`r`n") }
+})
+$btnTools['Quarantine Mgr'].Add_Click({
+    $output.AppendText("`r`n=== Quarantine ($script:QuarantineDir) ===`r`n")
+    if (Test-Path $script:QuarantineDir) {
+        Get-ChildItem $script:QuarantineDir | ForEach-Object {
+            $output.AppendText("$($_.Name) | $([math]::Round($_.Length/1KB,1)) KB | $($_.LastWriteTime)`r`n")
+        }
+    } else { $output.AppendText("Quarantine is empty.`r`n") }
+    $output.AppendText("Use Undo Last Clean to restore the last batch.`r`n")
+})
+$btnTools['Exclusions'].Add_Click({
+    $exFile = Join-Path $env:LOCALAPPDATA 'clamav-exclusions.txt'
+    if (-not (Test-Path $exFile)) {
+        Set-Content $exFile "# One folder name or path fragment per line. Lines starting with # are ignored.`r`n" -Encoding UTF8
+    }
+    Start-Process notepad.exe $exFile
+    $status.Text = 'Exclusions file opened. Save, then scan.'
+})
+$btnTools['Auto-Update'].Add_Click({
+    $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple.exe'
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $script:Layout.BinDir 'ClamAV-Simple.ps1') + '" -UpdateOnly')
+    $trigger = New-ScheduledTaskTrigger -Daily -At '01:30'
+    Register-ScheduledTask -TaskName 'ClamAV Simple Signature Update' -Action $action -Trigger $trigger -Force | Out-Null
+    $status.Text = 'Signature auto-update scheduled daily 01:30.'
+})
+
+if ($ScanPath) { $form.Add_Shown({ Start-Scan -Target $ScanPath }) }
 
 [void]$form.ShowDialog()

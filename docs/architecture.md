@@ -5,7 +5,11 @@
 | Piece | Job |
 |---|---|
 | `ClamAV-Simple.ps1` | The whole GUI: WinForms window, buttons, streaming, quarantine/undo, drive picker |
-| `ClamAV-Simple.cs` | 20-line exe wrapper: starts the script hidden, no console flash |
+| `ClamAV-Simple.cs` | Tiny exe wrapper: starts the script hidden, forwards args (`-ScanPath`) |
+| `ClamAV-Simple.ico` | Multi-size icon from the official logo; embedded via `/win32icon:`, also the Explorer-menu icon |
+| `%LOCALAPPDATA%\clamav-exclusions.txt` | Exclusion fragments → `--exclude-dir=` on every scan |
+| Task Scheduler | Optional: signature update daily 01:30 (`-UpdateOnly`), folder scan daily 02:00 (`-ScanPath`) |
+| `HKCU\Software\Classes\*\shell` + `Directory\shell` | Optional Explorer right-click “Scan with ClamAV Simple” |
 | `clamscan.exe` / `freshclam.exe` | The actual ClamAV engine — untouched, unmodified |
 | `%LOCALAPPDATA%\clamav-history.json` | Per-target last-scanned / infected / status |
 | `%LOCALAPPDATA%\ClamAV-Quarantine` | Quarantined files, timestamp-prefixed |

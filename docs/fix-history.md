@@ -1,4 +1,4 @@
-# 🧾 Fix history — one evening, v0 → v1.0.0 (2026-12-20)
+# 🧾 Fix history — v0 → v2.0.0 (2026-12-20)
 
 Built live, tested live, fixed live:
 
@@ -12,6 +12,9 @@ Built live, tested live, fixed live:
 8. **Sharp logo.** Official 250×250 ClamAV logo embedded base64; no more blurry stretched icon.
 9. **Resume Scan.** Beside Stop, green hover; restarts the last target (ClamAV has no true mid-scan resume).
 10. **v1.0.0.** Public default `-ClamRoot` generalized to `C:/Program Files/ClamAV`; docs, templates, and this repo.
+11. **v2.0.0 — the tools row.** Schedule Scan (daily 02:00), Explorer right-click menu for files + folders, History, Quarantine Mgr, Exclusions, Auto-Update (daily 01:30, headless `-UpdateOnly`). Exe wrapper now forwards `-ScanPath` so Explorer launches straight into a scan.
+12. **Tools row anchored bottom + minimum window size.** The new row hid under the status/output box on resize; anchoring it to the bottom keeps it permanently visible.
+13. **Real icon everywhere.** Multi-size `ClamAV-Simple.ico` built from the official logo, embedded in the exe with `/win32icon:`; the Explorer menu registry `Icon` value points at the `.ico` file (pointing at the exe showed a broken file icon, and comma paths break unquoted icon strings). Verified live: right-click file and folder both show the red ClamAV face and scan.
 
 
 [← Back to README](../README.md)
