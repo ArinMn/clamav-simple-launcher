@@ -652,7 +652,7 @@ $btnTools['Explorer Menu'].Add_Click({
         $exe = Join-Path $script:Layout.BinDir 'ClamAV-Simple-Launcher.exe'
         $ico = Join-Path $script:Layout.BinDir 'ClamAV-Simple.ico'
         foreach ($root in @('HKCU\Software\Classes\*\shell\ClamAVSimple','HKCU\Software\Classes\Directory\shell\ClamAVSimple')) {
-            & reg.exe add $root /ve /d 'Scan with ClamAV Simple' /f | Out-Null
+            & reg.exe add $root /ve /d 'Scan with ClamAV Simple Launcher' /f | Out-Null
             & reg.exe add $root /v Icon /d $ico /f | Out-Null
             & reg.exe add ($root + '\command') /ve /d ('"' + $exe + '" -ScanPath "%1"') /f | Out-Null
         }
